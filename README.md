@@ -4,6 +4,20 @@ Private database foundation for NEXCODE Gym Management SaaS. This repository is 
 truth for PostgreSQL schema, migrations, generated Prisma Client, and reusable NestJS database access.
 It is a package consumed by `gym-api`; it is not a public server and contains no controllers.
 
+## Verified releases
+
+Use Node.js 24.24.0 from `.nvmrc` in development, CI, the SSH session and production services.
+Before rollout, confirm that the host matches the Ubuntu 24.04 x86_64 runner's native dependencies
+and has Bash, tar and shasum. Protect the production environment and restrict deployments to main.
+
+CI scans source and build output with Gitleaks, rejects high or critical npm advisories and tests
+with isolated configuration. It packages the compiled output and locked dependencies once. The
+deployment job downloads the run's artifact by ID. Both the runner and host check SHA-256 before
+promotion. Keep runtime secrets on the host and SSH credentials in the production environment.
+
+Only backup and migration commands load the live `.env.production`. A failed migration may require
+manual recovery from the protected pre-migration dump. Runtime rollback cannot undo schema changes.
+
 ## Architecture
 
 ### Organization feature entitlement expansion
@@ -86,7 +100,7 @@ email, billing orchestration, and user-facing DTOs. The API must not carry a sch
 
 ## Prerequisites
 
-- Node.js `^20.19.0`, `^22.12.0`, or `>=24.0.0`
+- Node.js `24.24.0`
 - npm 10 or later
 - PostgreSQL supported by the selected Prisma 7 release
 - Separate disposable databases for development shadowing and integration tests
