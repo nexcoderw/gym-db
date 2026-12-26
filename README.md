@@ -18,6 +18,20 @@ promotion. Keep runtime secrets on the host and SSH credentials in the productio
 Only backup and migration commands load the live `.env.production`. A failed migration may require
 manual recovery from the protected pre-migration dump. Runtime rollback cannot undo schema changes.
 
+## Disposable integration gate
+
+From a clean `api/db` checkout without local environment files, use the pinned Node version,
+locked dependencies, a generated Prisma client and a running Docker daemon. Run
+`bash scripts/test-postgres.sh` to reproduce the integration gate before packaging.
+
+The script starts a digest-pinned PostgreSQL 18 container on a random loopback port, provisions
+a UUID database comment and applies existing migrations as a dedicated owner. It checks migration
+status before running the managed suite as a separate fixture role. The suite checks identity,
+marker, schema restrictions and denied migration-history writes. Fixture grants are only for
+this temporary database. Never copy them to production. The exit trap stops the container and
+discards its temporary storage. To recover from a failure, fix the cause and rerun from scratch.
+The database team owns forward fixes for migrations. Never edit applied migration history.
+
 ## Architecture
 
 ### Organization feature entitlement expansion
