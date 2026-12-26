@@ -102,6 +102,16 @@ describe('database integration', () => {
 		await expect(prisma.$queryRaw`SELECT 1`).resolves.toEqual([{ '?column?': 1 }]);
 	});
 
+	it('denies schema creation and changes to migration history', async () => {
+		const privileges = await prisma.$queryRaw`
+			SELECT has_schema_privilege(current_user, 'public', 'CREATE') AS ddl,
+				has_table_privilege(current_user, 'public._prisma_migrations',
+					'INSERT,UPDATE,DELETE,TRUNCATE') AS migrations,
+				has_table_privilege(current_user, 'public.organizations', 'TRUNCATE') AS truncate
+		`;
+		expect(privileges).toEqual([{ ddl: false, migrations: false, truncate: false }]);
+	});
+
 	it('makes organization context available inside its transaction', async () => {
 		await expect(
 			tenantTransactions.run({ organizationId: ORGANIZATION_A_ID }, readTenantSettings),
