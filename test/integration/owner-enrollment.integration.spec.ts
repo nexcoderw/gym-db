@@ -217,7 +217,9 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 			ownerInvitationId: context.invitationId,
 			purpose: OrganizationOwnerEnrollmentPurpose.EXISTING_USER_AUTHENTICATION,
 			tokenDigest: createHash('sha256').update(randomUUID()).digest('hex'),
+			// Use one clock for both sides of the database timestamp constraint.
 			createdAt: context.now,
+			updatedAt: context.now,
 			expiresAt: new Date(context.now.getTime() + 600_000),
 		};
 	}
@@ -233,6 +235,7 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 				mailboxVerifiedAt: context.now,
 				authenticatedAt: context.now,
 				verifiedAt: context.now,
+				updatedAt: context.now,
 			},
 		});
 		return challenge.id;
@@ -288,23 +291,27 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 		await expect(
 			prisma.organizationOwnerEnrollmentChallenge.update({
 				where: { id: data.id },
-				data: { status: OrganizationOwnerEnrollmentStatus.VERIFIED, verifiedAt: context.now },
+				data: {
+					status: OrganizationOwnerEnrollmentStatus.VERIFIED,
+					verifiedAt: context.now,
+					updatedAt: context.now,
+				},
 			}),
 		).rejects.toThrow();
 		await expect(
 			prisma.organizationOwnerEnrollmentChallenge.update({
 				where: { id: data.id },
-				data: { failedAttempts: 6 },
+				data: { failedAttempts: 6, updatedAt: context.now },
 			}),
 		).rejects.toThrow();
 		await prisma.organizationOwnerEnrollmentChallenge.update({
 			where: { id: data.id },
-			data: { failedAttempts: 1 },
+			data: { failedAttempts: 1, updatedAt: context.now },
 		});
 		await expect(
 			prisma.organizationOwnerEnrollmentChallenge.update({
 				where: { id: data.id },
-				data: { failedAttempts: 0 },
+				data: { failedAttempts: 0, updatedAt: context.now },
 			}),
 		).rejects.toThrow();
 	});
@@ -328,6 +335,7 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 					mailboxVerifiedAt: context.now,
 					authenticatedAt: context.now,
 					verifiedAt: context.now,
+					updatedAt: context.now,
 				},
 			}),
 		).rejects.toThrow();
@@ -350,6 +358,7 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 					mailboxVerifiedAt: context.now,
 					authenticatedAt: context.now,
 					verifiedAt: context.now,
+					updatedAt: context.now,
 				},
 			}),
 		).rejects.toThrow();
@@ -390,6 +399,7 @@ describe('owner enrollment proof and recipient acceptance audit foundation', () 
 				data: {
 					status: OrganizationOwnerEnrollmentStatus.CONSUMED,
 					consumedAt: clock.now,
+					updatedAt: clock.now,
 					tokenDigest: null,
 				},
 			});
