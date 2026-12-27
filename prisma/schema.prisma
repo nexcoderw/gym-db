@@ -8,6 +8,16 @@ datasource db {
   provider = "postgresql"
 }
 
+/// Shared security counters. Keys are opaque digests, never account or session identifiers.
+model RateLimitWindow {
+  bucket    String   @id(map: "rate_limit_windows_pkey") @db.VarChar(64)
+  hits      Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt], map: "rate_limit_windows_expiry_idx")
+  @@map("rate_limit_windows")
+}
+
 enum UserStatus {
   PENDING   @map("pending")
   ACTIVE    @map("active")
