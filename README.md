@@ -4,6 +4,18 @@ Private database foundation for NEXCODE Gym Management SaaS. This repository is 
 truth for PostgreSQL schema, migrations, generated Prisma Client, and reusable NestJS database access.
 It is a package consumed by `gym-api`; it is not a public server and contains no controllers.
 
+## Shared API counters
+
+The additive migration `20261227000000_add_rate_limit_windows` creates an empty table and expiry
+index without scanning or rewriting tenant tables. It stores a 64-character digest, positive count
+and expiry. Only the API runtime needs SELECT, INSERT, UPDATE and DELETE on this table. Grant them
+through the reviewed deployment role policy before promoting the API. Verify with the runtime role.
+Keep existing backup controls and monitor index growth, expired rows and write contention.
+
+Deploy the migration first. Existing clients ignore it. Roll back the API independently and keep
+the table for forward recovery. A restore can rewind counters, so maintain independent network
+quotas throughout recovery. Avoid exposing digest rows through tenant APIs, exports or logs.
+
 ## Verified releases
 
 Use Node.js 24.24.0 from `.nvmrc` in development, CI, the SSH session and production services.
