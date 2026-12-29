@@ -4,6 +4,23 @@ Private database foundation for NEXCODE Gym Management SaaS. This repository is 
 truth for PostgreSQL schema, migrations, generated Prisma Client, and reusable NestJS database access.
 It is a package consumed by `gym-api`; it is not a public server and contains no controllers.
 
+## Owner MFA storage
+
+Deploy `20261229000000_add_owner_mfa` before releasing the API. The migration adds two empty
+tables and indexes with restricted user foreign keys. Schedule the brief user-table locking
+window and keep backups encrypted. Grant the runtime role SELECT, INSERT and UPDATE on
+`owner_mfa_credentials` and the same plus DELETE on `owner_mfa_challenges`. Keep these global
+identity records outside tenant APIs, analytics and logs. The application needs existing owner
+session read, insert and revocation permissions.
+
+Each user has at most one challenge and one confirmed authenticator. A pending key stays encrypted
+until the proof is replaced or consumed. Expired challenges grant no access. Include expired
+challenge deletion in routine retention maintenance using the expiry index. Recovery digests
+are keyed and single use. Preserve the encryption keyring and owner pepper through restores.
+A restore can resurrect used proofs. Invalidate affected sessions, challenges and recovery
+material before reopening access. Keep both tables on rollback and fix forward. An older
+password-only API would bypass MFA.
+
 ## Shared API counters
 
 The additive migration `20261227000000_add_rate_limit_windows` creates an empty table and expiry
