@@ -606,6 +606,8 @@ model User {
   ownerEnrollmentChallenges    OrganizationOwnerEnrollmentChallenge[]
   ownerAcceptanceAuditEvents   OrganizationOwnerAcceptanceAuditEvent[]
   ownerSessions                OwnerSession[]
+  ownerMfaCredential           OwnerMfaCredential?
+  ownerMfaChallenge            OwnerMfaChallenge?
 
   @@index([status], map: "users_status_idx")
   @@map("users")
@@ -894,6 +896,42 @@ model PlatformAdminSession {
   @@index([expiresAt], map: "platform_admin_sessions_expires_at_idx")
   @@index([idleExpiresAt], map: "platform_admin_sessions_idle_expires_at_idx")
   @@map("platform_admin_sessions")
+}
+
+/// One active authenticator per global owner identity. Replacement requires a verified proof.
+model OwnerMfaCredential {
+  userId               String   @id @map("user_id") @db.Uuid
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  encryptedSecret      Bytes    @map("encrypted_secret")
+  initializationVector Bytes    @map("initialization_vector")
+  authenticationTag    Bytes    @map("authentication_tag")
+  encryptionKeyId      String   @map("encryption_key_id") @db.VarChar(64)
+  encryptionVersion    Int      @map("encryption_version")
+  lastStep             BigInt   @map("last_step")
+  recoveryDigests      String[] @map("recovery_digests") @db.VarChar(64)
+  verifiedAt           DateTime @map("verified_at") @db.Timestamptz(3)
+
+  @@map("owner_mfa_credentials")
+}
+
+/// A new password proof replaces the previous challenge. Pending factors grant no access.
+model OwnerMfaChallenge {
+  userId               String   @id @map("user_id") @db.Uuid
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenDigest          String   @unique @map("token_digest") @db.VarChar(64)
+  portalSlug           String?  @map("portal_slug") @db.VarChar(80)
+  invitation           Boolean
+  attempts             Int      @default(0)
+  issuedAt             DateTime @map("issued_at") @db.Timestamptz(3)
+  expiresAt            DateTime @map("expires_at") @db.Timestamptz(3)
+  encryptedSecret      Bytes?   @map("encrypted_secret")
+  initializationVector Bytes?   @map("initialization_vector")
+  authenticationTag    Bytes?   @map("authentication_tag")
+  encryptionKeyId      String?  @map("encryption_key_id") @db.VarChar(64)
+  encryptionVersion    Int?     @map("encryption_version")
+
+  @@index([expiresAt])
+  @@map("owner_mfa_challenges")
 }
 
 /// Server-side session for the Organization Portal. It belongs to a global User rather than an
