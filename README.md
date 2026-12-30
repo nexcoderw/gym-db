@@ -4,6 +4,58 @@ Private database foundation for NEXCODE Gym Management SaaS. This repository is 
 truth for PostgreSQL schema, migrations, generated Prisma Client, and reusable NestJS database access.
 It is a package consumed by `gym-api`; it is not a public server and contains no controllers.
 
+## Member and ledger row security
+
+Migration `20261231204500_enforce_tenant_row_security` enables and forces PostgreSQL row security
+on members, member subscriptions, payments, allocations, refunds and payment audit events. The SQL
+policies require matching organization IDs on visible rows and new row versions. An absent or reset
+setting denies access. Invalid UUID text can abort the query. Prisma model shapes are unchanged.
+Keep each transaction in one gym through commit, including deferred ledger checks.
+
+The authenticated API sets `app.current_organization_id` through `TenantTransactionService`.
+The setting protects against missing query filters. A role allowed to run arbitrary SQL can choose a
+setting, so keep authorization, explicit filters, parameterization and restricted database access.
+See [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) for role
+exceptions and operations outside row policies.
+
+### Deployment and recovery
+
+1. From `api/db`, run `bash scripts/test-postgres.sh` with Docker and the generated client.
+   From `api/api`, run the corresponding script with the built DB sibling. Review both results
+   and verify a restorable encrypted backup before the maintenance window.
+2. Review actual grants as the deployment operator. Check role inheritance, SET ROLE rights,
+   ownership, schema creation, PUBLIC and default grants, privileged routines and views. Inspect
+   effective privileges under each HTTP and worker login using the query below. Deny superuser,
+   BYPASSRLS, ownership, TRUNCATE and unneeded grants. Fixture grants are test-only.
+3. Pause older workers and unscoped clients. Drain long transactions. From `api/db` with the managed
+   migration login in `DATABASE_URL`, run `NODE_ENV=production npm run migration:deploy` and
+   `NODE_ENV=production npm run migration:status`. The migration takes exclusive locks with a
+   five-second lock wait per statement. Existing policies cause a rollback for manual review.
+4. Repeat the review under the actual runtime logins. Confirm six forced policies, verify both
+   expressions and run two-gym checks in staging. Promote the matching API and workers only after
+   readiness succeeds. Older worker discovery joins can silently produce empty batches.
+5. On failure stop promotion, inspect lock blockers and migration history, and reconcile failed
+   migrations through the reviewed Prisma recovery process. After commit keep policies active
+   and fix forward. Roll back only to a client that sets gym context and supports scoped workers.
+
+```sql
+SELECT current_user, r.rolsuper, r.rolbypassrls, c.relname,
+       pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity, c.relforcerowsecurity,
+       row_security_active(c.oid) AS active, p.policyname, p.qual, p.with_check,
+       has_any_column_privilege(c.oid, 'SELECT') AS can_read,
+       has_any_column_privilege(c.oid, 'INSERT') AS can_insert,
+       has_any_column_privilege(c.oid, 'UPDATE') AS can_update,
+       has_table_privilege(c.oid, 'DELETE') AS can_delete,
+       has_table_privilege(c.oid, 'TRUNCATE') AS can_truncate
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_roles r ON r.rolname = current_user
+LEFT JOIN pg_catalog.pg_policies p ON p.schemaname = 'public' AND p.tablename = c.relname
+WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN (
+  'organization_members', 'organization_member_subscriptions', 'organization_payments',
+  'organization_payment_allocations', 'organization_payment_refunds', 'organization_payment_audit_events'
+);
+```
+
 ## Owner MFA storage
 
 Deploy `20261229000000_add_owner_mfa` before releasing the API. The migration adds two empty
@@ -122,7 +174,7 @@ an agent; the expansion is not deployed until the human confirms it.
 - The `prisma-client` generator writes release-time sources to `src/generated/prisma/`. Those sources
   are ignored by Git, compiled into `dist`, and included in the published package.
 - `DatabaseModule` creates one lifecycle-managed `PrismaService` using `@prisma/adapter-pg`.
-- `TenantTransactionService` installs transaction-local organization and branch context for future
+- `TenantTransactionService` installs transaction-local organization and branch context for
   fail-closed PostgreSQL RLS policies. A caller may supply a reviewed `maxWait`/`timeout` budget
   for a longer atomic workflow; other calls retain Prisma's default budget. Prisma does not provide
   tenant isolation on its own.
@@ -130,7 +182,7 @@ an agent; the expansion is not deployed until the human confirms it.
   statement sets `app.current_organization_id` and `app.current_branch_id` locally. An omitted branch
   becomes an empty string. Treat missing and empty values as absent. Branch authorization has no
   backing model yet. Keep explicit organization filters and use the callback transaction throughout.
-  Worker discovery needs independently reviewed grants before row policies are introduced.
+  Worker discovery uses the separate reminder outbox before scoped member reads.
 - Global users remain separate from NEXCODE platform-staff assignments and explicit platform RBAC.
   Creating an account grants no platform access.
 - Platform administration authentication uses dedicated server-session, TOTP, recovery-code, and
