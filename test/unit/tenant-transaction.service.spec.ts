@@ -63,11 +63,11 @@ describe('TenantTransactionService', () => {
 
 	it('sets a valid organization and an empty branch before invoking the operation', async () => {
 		const events: string[] = [];
-		const queryRaw = jest.fn<RawQuery>((_query, value) => {
-			if (typeof value !== 'string') {
+		const queryRaw = jest.fn<RawQuery>((_query, value, branch) => {
+			if (typeof value !== 'string' || typeof branch !== 'string') {
 				throw new Error('Expected a parameterized tenant value.');
 			}
-			events.push(value);
+			events.push(value, branch);
 			return Promise.resolve([]);
 		});
 		const { operationClient, service } = await createSubject(queryRaw);
@@ -78,9 +78,9 @@ describe('TenantTransactionService', () => {
 		const organizationId = '11111111-1111-4111-8111-111111111111';
 
 		await expect(service.run({ organizationId }, operation)).resolves.toBe('complete');
-		expect(queryRaw).toHaveBeenCalledTimes(2);
+		expect(queryRaw).toHaveBeenCalledTimes(1);
 		expect(queryRaw.mock.calls[0]?.[1]).toBe(organizationId);
-		expect(queryRaw.mock.calls[1]?.[1]).toBe('');
+		expect(queryRaw.mock.calls[0]?.[2]).toBe('');
 		expect(events).toEqual([organizationId, '', 'operation']);
 		expect(operation).toHaveBeenCalledWith(operationClient);
 	});
@@ -93,7 +93,7 @@ describe('TenantTransactionService', () => {
 		await service.run({ organizationId, branchId }, () => Promise.resolve(undefined));
 
 		expect(queryRaw.mock.calls[0]?.[1]).toBe(organizationId);
-		expect(queryRaw.mock.calls[1]?.[1]).toBe(branchId);
+		expect(queryRaw.mock.calls[0]?.[2]).toBe(branchId);
 	});
 
 	it('passes a bounded transaction budget without changing tenant initialization', async () => {
@@ -107,7 +107,7 @@ describe('TenantTransactionService', () => {
 		);
 
 		expect(transaction.mock.calls[0]?.[1]).toEqual(options);
-		expect(queryRaw).toHaveBeenCalledTimes(2);
+		expect(queryRaw).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not invoke the operation when tenant context initialization fails', async () => {
@@ -123,26 +123,13 @@ describe('TenantTransactionService', () => {
 		expect(operation).not.toHaveBeenCalled();
 	});
 
-	it('does not invoke the operation when branch context initialization fails', async () => {
-		const initializationError = new Error('branch context initialization failed');
-		const queryRaw = jest
-			.fn<RawQuery>()
-			.mockResolvedValueOnce([])
-			.mockRejectedValueOnce(initializationError);
-		const { service } = await createSubject(queryRaw);
-		const operation = jest.fn(() => Promise.resolve(undefined));
-
-		await expect(
-			service.run(
-				{
-					organizationId: '11111111-1111-4111-8111-111111111111',
-					branchId: '22222222-2222-4222-8222-222222222222',
-				},
-				operation,
-			),
-		).rejects.toBe(initializationError);
-		expect(queryRaw).toHaveBeenCalledTimes(2);
-		expect(operation).not.toHaveBeenCalled();
+	it('rejects coercible values before opening a transaction', async () => {
+		const { service, transaction } = await createSubject();
+		const id = '11111111-1111-4111-8111-111111111111';
+		const context = { organizationId: id };
+		Object.assign(context, { branchId: [id] });
+		await expect(service.run(context, () => Promise.resolve())).rejects.toThrow('branchId');
+		expect(transaction).not.toHaveBeenCalled();
 	});
 
 	it('uses parameterized tagged queries for tenant values', async () => {
@@ -153,10 +140,10 @@ describe('TenantTransactionService', () => {
 		await service.run({ organizationId, branchId }, () => Promise.resolve(undefined));
 
 		const organizationTemplate = queryRaw.mock.calls[0]?.[0];
-		const branchTemplate = queryRaw.mock.calls[1]?.[0];
+
 		expect(organizationTemplate?.join('')).not.toContain(organizationId);
-		expect(branchTemplate?.join('')).not.toContain(branchId);
+		expect(organizationTemplate?.join('')).not.toContain(branchId);
 		expect(queryRaw.mock.calls[0]?.[1]).toBe(organizationId);
-		expect(queryRaw.mock.calls[1]?.[1]).toBe(branchId);
+		expect(queryRaw.mock.calls[0]?.[2]).toBe(branchId);
 	});
 });
