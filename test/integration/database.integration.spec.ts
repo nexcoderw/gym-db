@@ -167,6 +167,44 @@ describe('database integration', () => {
 		).resolves.toEqual({ organizationId: ORGANIZATION_B_ID, branchId: null });
 	});
 
+	it('clears branch scope when the same connection changes organization after rollback', async () => {
+		// Hold one pool slot so all three operations below must reuse the other physical connection.
+		await prisma.$transaction(
+			async (held) => {
+				await held.$queryRaw`SELECT 1`;
+				const backend = async (tx: Prisma.TransactionClient) =>
+					(await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]?.pid;
+				const pid = await tenantTransactions.run(
+					{ organizationId: ORGANIZATION_A_ID, branchId: BRANCH_A_ID },
+					backend,
+				);
+				expect(pid).toBeDefined();
+				const rollback = new Error('rollback scoped work');
+				await expect(
+					tenantTransactions.run(
+						{ organizationId: ORGANIZATION_B_ID, branchId: BRANCH_B_ID },
+						async (tx) => {
+							expect(await backend(tx)).toBe(pid);
+							expect(await readTenantSettings(tx)).toEqual({
+								organizationId: ORGANIZATION_B_ID,
+								branchId: BRANCH_B_ID,
+							});
+							throw rollback;
+						},
+					),
+				).rejects.toBe(rollback);
+				await tenantTransactions.run({ organizationId: ORGANIZATION_A_ID }, async (tx) => {
+					expect(await backend(tx)).toBe(pid);
+					expect(await readTenantSettings(tx)).toEqual({
+						organizationId: ORGANIZATION_A_ID,
+						branchId: null,
+					});
+				});
+			},
+			{ timeout: TRANSACTION_TIMEOUT_MILLISECONDS },
+		);
+	});
+
 	it('keeps simultaneous tenant transactions isolated', async () => {
 		const rendezvous = createRendezvous(POOL_SIZE);
 		const runTenant = (organizationId: string, branchId: string): Promise<TenantSettings> =>
