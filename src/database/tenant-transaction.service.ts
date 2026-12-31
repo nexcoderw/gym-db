@@ -29,25 +29,22 @@ export class TenantTransactionService {
 		operation: TenantTransactionCallback<TResult>,
 		options?: Readonly<{ maxWait: number; timeout: number }>,
 	): Promise<TResult> {
-		this.assertUuid(context.organizationId, 'organizationId');
-		if (context.branchId !== undefined) {
-			this.assertUuid(context.branchId, 'branchId');
-		}
+		// Snapshot both identifiers before waiting for a pooled connection.
+		const { organizationId, branchId } = context;
+		this.assertUuid(organizationId, 'organizationId');
+		if (branchId !== undefined) this.assertUuid(branchId, 'branchId');
 
 		return this.prisma.$transaction(async (transaction) => {
 			await transaction.$queryRaw`
-				SELECT set_config('app.current_organization_id', ${context.organizationId}, true)
-			`;
-			await transaction.$queryRaw`
-				SELECT set_config('app.current_branch_id', ${context.branchId ?? ''}, true)
-			`;
-
+ SELECT set_config('app.current_organization_id', ${organizationId}, true),
+        set_config('app.current_branch_id', ${branchId ?? ''}, true)
+ `;
 			return operation(transaction);
 		}, options);
 	}
 
 	private assertUuid(value: string, field: keyof TenantContext): void {
-		if (!UUID_PATTERN.test(value)) {
+		if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
 			throw new Error(`${field} must be a valid UUID.`);
 		}
 	}
