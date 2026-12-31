@@ -126,6 +126,11 @@ an agent; the expansion is not deployed until the human confirms it.
   fail-closed PostgreSQL RLS policies. A caller may supply a reviewed `maxWait`/`timeout` budget
   for a longer atomic workflow; other calls retain Prisma's default budget. Prisma does not provide
   tenant isolation on its own.
+- The transaction helper validates and snapshots both UUIDs before pool checkout. One parameterized
+  statement sets `app.current_organization_id` and `app.current_branch_id` locally. An omitted branch
+  becomes an empty string. Treat missing and empty values as absent. Branch authorization has no
+  backing model yet. Keep explicit organization filters and use the callback transaction throughout.
+  Worker discovery needs independently reviewed grants before row policies are introduced.
 - Global users remain separate from NEXCODE platform-staff assignments and explicit platform RBAC.
   Creating an account grants no platform access.
 - Platform administration authentication uses dedicated server-session, TOTP, recovery-code, and
